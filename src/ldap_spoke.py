@@ -580,12 +580,14 @@ class LdapSpoke(BaseSpoke):
 
     @property
     def cert_lock(self) -> asyncio.Lock:
+        """Lazy asyncio.Lock for serialising certificate installs."""
         if self._cert_lock is None:
             self._cert_lock = asyncio.Lock()
         return self._cert_lock
 
     @property
     def update_config_lock(self) -> asyncio.Lock:
+        """Lazy asyncio.Lock for serialising UPDATE_CONFIG operations."""
         if self._update_config_lock is None:
             self._update_config_lock = asyncio.Lock()
         return self._update_config_lock
@@ -785,14 +787,18 @@ class LdapSpoke(BaseSpoke):
         """Put every path back as ``_snapshot_files`` recorded it: content,
         mode and owner, or the symlink, or remove a file that was absent.
         Each one is swapped in atomically. Raises OSError on a failure."""
+        # Step 1: iterate over each recorded path snapshot.
         for path, old in snap.items():
             tmp = f"{path}.tmp"
+            # Step 2: remove path if it was previously absent.
             if old is None:
                 if os.path.lexists(path):
                     os.unlink(path)
                 continue
+            # Step 3: ensure temporary staging file is clean.
             if os.path.lexists(tmp):
                 os.unlink(tmp)
+            # Step 4: restore symlink or write file content with original mode/owner.
             if old[0] == "link":
                 os.symlink(old[1], tmp)
             else:
@@ -802,6 +808,7 @@ class LdapSpoke(BaseSpoke):
                     f.write(data)
                 os.chmod(tmp, mode)
                 os.chown(tmp, uid, gid)
+            # Step 5: atomically replace live path with restored staging file.
             os.replace(tmp, path)
 
     async def _rollback_cert(self, snap: Dict[str, Any], old_attrs: Dict[str, str],
